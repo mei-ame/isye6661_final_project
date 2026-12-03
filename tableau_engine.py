@@ -1,133 +1,149 @@
+"""Bounded-variable primal simplex, following Tovey §6.1.
+
+n counts original variables; m counts input rows; N includes slack/surplus
+variables. B denotes the basis matrix; basic/nonbasic lists identify columns.
+Tableau columns are B^-1 A; the objective row is negative reduced costs.
+The Value column holds current basic values and the current objective, as in
+Tovey's bounded-variable tableau (not B^-1 b when nonbasic bounds are nonzero).
+"""
+from dataclasses import replace
 import numpy as np
 import pandas as pd
-from state_schema import LPProblem, PivotAction, SimplexState
+from state_schema import SimplexState
+from algorithm_math import (
+    TOL, equality_form, initialize, make_state, reduced_costs,
+    improving_variables, step_details, advance, basis_signature, degenerate_variables,
+)
+from feasibility import has_feasible_region, dependent_constraint_rows
 
 
-def initialize_simplex(problem: LPProblem) -> SimplexState:
-    """
-    TODO:
-    1. Convert `problem` to standard form with slack/surplus/artificial variables.
-    2. Compute initial basic feasible solution (Phase I if needed) with B, L, U sets.
-    3. Build the initial bounded-variable simplex tableau as a pandas DataFrame.
-    4. Return a populated SimplexState.
-    """
-    # --- PLACEHOLDER IMPLEMENTATION (Replace with real initialization) ---
-    n, m = problem.num_vars, problem.num_constraints
-    slack_names = [f"s{i+1}" for i in range(m)]
-    all_vars = problem.var_names + slack_names
-
-    # Mock initial tableau: rows = slacks + obj row, cols = all_vars + RHS
-    data = np.hstack([problem.A, np.eye(m), problem.b.reshape(-1, 1)])
-    obj_row = np.hstack([-problem.c, np.zeros(m), [0.0]])
-    table = np.vstack([data, obj_row])
-
-    df = pd.DataFrame(
-        table,
-        index=slack_names + ["z"],
-        columns=all_vars + ["RHS"],
-    )
-
-    init_x = np.where(np.isfinite(problem.lower_bounds), problem.lower_bounds, 0.0)
-    init_z = float(np.dot(problem.c, init_x))
-
-    return SimplexState(
-        iteration=0,
-        tableau_df=df,
-        current_x=init_x,
-        objective_value=init_z,
-        basic_vars=slack_names,
-        nonbasic_lower=list(problem.var_names),
-        nonbasic_upper=[],
-        status="IN_PROGRESS",
-        feedback_message="Initialized mock tableau. Select an entering variable and leaving action.",
-        point_history=[init_x.copy()],
-    )
+def numerical_state(problem, state):
+    """Recover all N values from B and the nonbasic bound assignments."""
+    model = equality_form(problem)
+    lookup = {name:j for j,name in enumerate(model.names)}
+    basis = [lookup[name] for name in state.basic_vars]
+    x = np.zeros(len(model.c))
+    for name in state.nonbasic_lower:
+        j = lookup[name]; x[j] = model.lower[j]
+    for name in state.nonbasic_upper:
+        j = lookup[name]; x[j] = model.upper[j]
+    return make_state(model, basis, x, state.iteration)
 
 
-def execute_pivot_step(
-    problem: LPProblem,
-    current_state: SimplexState,
-    action: PivotAction,
-) -> SimplexState:
-    """
-    TODO:
-    1. Validate `action.entering_var` (check reduced cost sign for L vs U and max vs min).
-    2. Compute ratio test across:
-       - basic vars hitting their lower bounds
-       - basic vars hitting their upper bounds
-       - entering var hitting its own opposite bound (bound flip: u_k - l_k)
-    3. Validate `action.leaving_var` and `action.leaving_bound`.
-       If invalid, return a copy of `current_state` with `is_valid_step=False`
-       and a helpful `feedback_message` explaining why.
-    4. Perform the pivot (or bound flip), update B, L, U, `current_x`, `objective_value`,
-       and append the new `current_x` to `point_history`.
-    5. Check optimality / unboundedness and update `status`.
-    """
-    # --- PLACEHOLDER IMPLEMENTATION (Replace with real bounded-simplex pivot) ---
-    new_x = current_state.current_x.copy()
-    new_B = list(current_state.basic_vars)
-    new_L = list(current_state.nonbasic_lower)
-    new_U = list(current_state.nonbasic_upper)
+def _ray_message(model, data, details):
+    direction = np.zeros(len(model.c))
+    direction[data['basis']] = -details['h']
+    direction[details['k']] = details['direction']
+    vector = ', '.join(f'{v:g}' for v in direction[:model.n])
+    point = ', '.join(f'{v:g}' for v in data['x'][:model.n])
+    return (f'Unbounded objective: {model.names[details["k"]]} can move without reaching a finite bound. '
+            f'For θ ≥ 0, the original variables follow x = ({point}) + θ({vector}).')
 
-    if action.leaving_var == "BOUND_FLIP":
-        if action.entering_var in new_L:
-            new_L.remove(action.entering_var)
-            new_U.append(action.entering_var)
-            idx = problem.var_names.index(action.entering_var) if action.entering_var in problem.var_names else -1
-            if idx >= 0 and np.isfinite(problem.upper_bounds[idx]):
-                new_x[idx] = problem.upper_bounds[idx]
-        elif action.entering_var in new_U:
-            new_U.remove(action.entering_var)
-            new_L.append(action.entering_var)
-            idx = problem.var_names.index(action.entering_var) if action.entering_var in problem.var_names else -1
-            if idx >= 0 and np.isfinite(problem.lower_bounds[idx]):
-                new_x[idx] = problem.lower_bounds[idx]
-        msg = f"[Mock] Bound flip executed on {action.entering_var}."
+
+def _export(model, data, history, message, basis_history=None):
+    basis = data['basis']
+    transformed = np.linalg.solve(model.A[:,basis],model.A)
+    costs = reduced_costs(model,data)
+    objective = float(model.c @ data['x'])
+    table = np.vstack((np.r_[-costs,objective],np.column_stack((transformed,data['x'][basis]))))
+    table[np.abs(table)<1e-12] = 0.
+    df = pd.DataFrame(table,index=['x0']+[model.names[j] for j in basis],columns=model.names+['Value'])
+    candidates = improving_variables(model,data)
+    status = 'IN_PROGRESS'
+    if not candidates:
+        status = 'OPTIMAL'
+        message += ' No nonbasic variable can improve the objective; the current solution is optimal.'
     else:
-        # Mock basis swap
-        if action.entering_var in new_L:
-            new_L.remove(action.entering_var)
-        elif action.entering_var in new_U:
-            new_U.remove(action.entering_var)
-
-        if action.leaving_var in new_B:
-            new_B.remove(action.leaving_var)
-            if action.leaving_bound == "UPPER":
-                new_U.append(action.leaving_var)
-            else:
-                new_L.append(action.leaving_var)
-        new_B.append(action.entering_var)
-
-        # Nudge mock x slightly so you can verify the graph marker moves
-        if len(new_x) >= 1:
-            new_x[0] += 0.5
-        msg = (
-            f"[Mock] Pivoted {action.entering_var} in, "
-            f"{action.leaving_var} out to {action.leaving_bound} bound."
-        )
-
-    new_z = float(np.dot(problem.c, new_x))
-    new_history = current_state.point_history + [new_x.copy()]
-
+        for k,_ in candidates:
+            details = step_details(model,data,k)
+            if np.isinf(details['theta']):
+                status = 'UNBOUNDED'
+                message += ' '+_ray_message(model,data,details)
+                break
     return SimplexState(
-        iteration=current_state.iteration + 1,
-        tableau_df=current_state.tableau_df.copy(),
-        current_x=new_x,
-        objective_value=new_z,
-        basic_vars=new_B,
-        nonbasic_lower=new_L,
-        nonbasic_upper=new_U,
-        status="IN_PROGRESS",
-        feedback_message=msg,
-        is_valid_step=True,
-        point_history=new_history,
+        iteration=data['iteration'],tableau_df=df,current_x=data['x'][:model.n].copy(),
+        objective_value=objective,basic_vars=[model.names[j] for j in basis],
+        nonbasic_lower=[model.names[j] for j in data['lower']],
+        nonbasic_upper=[model.names[j] for j in data['upper']],status=status,
+        basis_history=list(basis_history) if basis_history is not None else [basis_signature(data)],
+        feedback_message=message,point_history=[np.array(p,copy=True) for p in history],
     )
 
 
-def get_hint(problem: LPProblem, current_state: SimplexState) -> str:
-    """
-    TODO:
-    Inspect reduced costs and ratio test to return a pedagogical hint without
-    doing the step automatically (e.g., 'Check reduced cost of x2 in set L').
-    """
-    return "Hint PLACEHOLDER: Check the reduced costs of non-basic variables in L (want > 0 for max) and U (want < 0 for max)."
+def initialize_simplex(problem):
+    if not has_feasible_region(problem):
+        return SimplexState(0,pd.DataFrame(),np.zeros(problem.num_vars),float('nan'),[],[],[],
+                            status='INFEASIBLE',feedback_message='No feasible region. The given constraints must have a feasible region.')
+    dependencies = dependent_constraint_rows(problem)
+    if dependencies:
+        raise ValueError('Dependent constraint rows. '+' '.join(dependencies))
+    model = equality_form(problem)
+    data = initialize(model)
+    return _export(model,data,[data['x'][:model.n]],
+                   'Initialized a feasible basis with nonbasic variables at their lower or upper bounds.')
+
+
+def execute_pivot_step(problem,current_state,action):
+    def invalid(message):
+        # Retain the point, tableau, basis, and iteration on a rejected action.
+        return replace(current_state,is_valid_step=False,feedback_message=message)
+    if current_state.status != 'IN_PROGRESS':
+        return invalid(f'No step is available: the current status is {current_state.status}.')
+    model = equality_form(problem)
+    data = numerical_state(problem,current_state)
+    if action.entering_var not in model.names:
+        return invalid('Choose a nonbasic entering variable from L or U.')
+    k = model.names.index(action.entering_var)
+    candidates = dict(improving_variables(model,data))
+    if k not in candidates:
+        return invalid(f'{action.entering_var} cannot enter: it must be nonbasic, able to move, and have an improving reduced cost for its bound and objective sense.')
+    details = step_details(model,data,k)
+    if not np.isfinite(details['theta']):
+        return _export(model,data,current_state.point_history,_ray_message(model,data,details))
+    valid = []
+    for item in details['ratios']:
+        if not np.isfinite(item['theta']) or abs(item['theta']-details['theta']) > TOL:
+            continue
+        name = 'BOUND_FLIP' if item['flip'] else model.names[item['j']]
+        valid.append((name,item['bound'],item))
+    selected = next((item for name,bound,item in valid if name==action.leaving_var and bound==action.leaving_bound),None)
+    if selected is None:
+        options = '; '.join(f'{name} to {bound.lower()}' for name,bound,_ in valid)
+        return invalid(f'The minimum ratio is θ = {details["theta"]:g}. Choose {options}. The selected action would not stop at the first bound reached.')
+    details['winner'] = selected  # Accept any tied minimum selected by the user.
+    new_data = advance(model,data,details)
+    if selected['flip']:
+        message = (f'Bound flip: {action.entering_var} moved to its {action.leaving_bound.lower()} bound '
+                   f'with θ = {details["theta"]:g}. B is unchanged; basic-variable values were updated.')
+    else:
+        message = (f'{action.entering_var} entered; {action.leaving_var} left at its '
+                   f'{action.leaving_bound.lower()} bound. θ = {details["theta"]:g}.')
+    if details['theta'] <= TOL:
+        message += ' This is a valid zero-length pivot: the basis changes but the point and objective stay unchanged.'
+    previous = list(getattr(current_state, 'basis_history', [])) or [basis_signature(data)]
+    signature = basis_signature(new_data)
+    if signature in previous:
+        return invalid('Cycle prevented: this step repeats a previous basis and L/U assignments. Choose another tied action, use Show solution for an unseen step, or Undo Step if no unseen step remains.')
+    history = current_state.point_history+[new_data['x'][:model.n].copy()]
+    return _export(model,new_data,history,message,previous+[signature])
+
+
+def get_hint(problem,current_state,mode="Without tableau",topic="Entering variable"):
+    """Give the calculation to perform, never a selected variable or ratio."""
+    if topic == "Entering variable":
+        source = ("Read each nonbasic column in the first row (x₀) and reverse its sign to obtain the reduced cost. "
+                  if mode == "With tableau" else
+                  r"For each nonbasic variable, calculate $\pi_j=c_j-c_B^TB^{-1}A_{:,j}$. ")
+        signs = ("For maximization, seek a positive reduced cost in L or a negative one in U."
+                 if problem.sense == "max" else
+                 "For minimization, seek a negative reduced cost in L or a positive one in U.")
+        return source+signs+" A variable fixed at equal lower and upper bounds cannot move."
+    if topic == "Leaving variable / bounds":
+        source = ("Read the entering column below the x₀ row to obtain $h_B$. "
+                  if mode == "With tableau" else r"Solve $Bh_B=A_{:,k}$ for the entering variable. ")
+        return source + (r"If $k\in U$, reverse the sign of $h_B$. For $h_i>0$, calculate $(x_{B_i}-l_{B_i})/h_i$; "
+                         r"for $h_i<0$, calculate $(u_{B_i}-x_{B_i})/(-h_i)$. "
+                         r"Compare these with $u_k-l_k$. Which is the smallest? Ignore $h_i=0$ and infinite limits.")
+    return ("Check whether any nonbasic variable can improve the objective when moved away from its current bound. "
+            "If none can, what conclusion follows? If one can, check all basic-variable bounds and its opposite bound: "
+            "does any finite step limit stop that movement?")

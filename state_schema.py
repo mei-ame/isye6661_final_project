@@ -6,10 +6,16 @@ import pandas as pd
 
 @dataclass
 class LPProblem:
-    """Structured representation of the user's bounded-variable LP."""
+    """Input LP before adding slack/surplus variables.
+
+    n = num_vars; m = num_constraints (excluding variable bounds).
+    Equality form has N = n + number of inequality rows variables and m rows.
+    With rank r, a basis has r basic and N-r nonbasic variables; r=m when
+    the equality-form rows are independent. Artificial variables are not in N.
+    """
     sense: Literal["max", "min"]
-    num_vars: int
-    num_constraints: int
+    num_vars: int                   # n: input variables before slacks/surplus
+    num_constraints: int            # m: input constraint rows
     c: np.ndarray                    # Objective coefficients, shape (n,)
     A: np.ndarray                    # Constraint matrix, shape (m, n)
     ineq_senses: List[str]           # Each in {"<=", "=", ">="}, length m
@@ -41,3 +47,4 @@ class SimplexState:
     feedback_message: str = ""       # Educational feedback / validation error message
     is_valid_step: bool = True       # False if the user picked an illegal pivot
     point_history: List[np.ndarray] = field(default_factory=list)
+    basis_history: list = field(default_factory=list)  # Basis plus L/U signatures, for cycle detection.
