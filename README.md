@@ -7,7 +7,7 @@ An interactive GUI for learning and practicing the **Bounded Variable Simplex Me
 ## Features
 
 * **Structured LP Builder:** Define maximization or minimization problems by selecting the number of variables ($n$) and constraints ($m$), entering numeric coefficients, choosing inequality signs ($\le, =, \ge$), and setting explicit lower and upper bounds ($l_j \le x_j \le u_j$, including $+\infty$).
-* **Preset Teaching Examples:** Load Tovey §6.1 Figure 6.1 (2D geometry) or Example 6.1 (four-variable bounded tableau).
+* **Preset Teaching Examples:** Load **Example 1** (2D geometry) or **Example 2** (four-variable bounded problem), both from Tovey §6.1. Random practice problems are also available.
 * **Interactive Bounded-Simplex Controls:** Partition variables across the Basic ($B$), Non-basic Lower ($L$), and Non-basic Upper ($U$) sets, execute basis pivots or `BOUND_FLIP` moves, and receive validation feedback on illegal steps.
 * **Live Visualization:** View the feasible region, constraint boundaries, variable box bounds, simplex path history, and current extreme point (available when $N-m=2$).
 * **Exploration Tools:** Built-in **Undo Step**, **Reset to Iter 0**, and **Get Hint** controls.
@@ -43,11 +43,11 @@ pip --version
 ### 1. Download or Clone the Project
 
 ```bash
-git clone <isye6661_final_project>
-cd bounded_simplex_gui
+git clone https://github.com/mei-ame/isye6661_final_project.git
+cd isye6661_final_project
 ```
 
-*(If you received the project as a ZIP folder, extract it and navigate into `bounded_simplex_gui` in your terminal.)*
+*(If you received the project as a ZIP folder, extract it and navigate into the extracted project folder in your terminal.)*
 
 ### 2. Create a Virtual Environment (Recommended)
 
@@ -97,14 +97,14 @@ Your default web browser will automatically open to `http://localhost:8501`. To 
 
 ### Step 1: Set Up Your Problem (Left Sidebar)
 1. **Use a Preset (Optional):** Select a preset example from the dropdown and click **Apply Preset** to pre-fill a working problem.
-2. **Choose Dimensions & Sense:** Select **max** or **min**, the number of decision variables ($n \in [2, 5]$), and the number of constraints ($m \in [1, 6]$).
-   * *Note:* Full 2D plotting requires **$N-m=2$**. Other models still display the tableau.
+2. **Choose problem size and objective:** Under **Objective**, select **max** to maximize or **min** to minimize. Set **Variables (n)** to 2–5 input variables before adding slacks/surplus variables and **Constraint rows (m)** to 1–6 rows, excluding variable bounds. These are the manual input limits; random generation uses smaller limits (see below).
+   * *Note:* Full 2D plotting requires **$N-m=2$**. Other models support both calculation methods, with no graph.
 3. **Enter Objective & Bounds:** Fill in the objective coefficients $c_j$ and bounds $l_j \le x_j \le u_j$. Check the **u = ∞** box if a variable has no finite upper bound.
 4. **Enter Constraints:** Fill in each constraint row ($A_{ij}$, inequality sign, and RHS $b_i$).
 5. Click **Build Problem & Start** to validate your LP and generate Iteration 0.
 
 ### Step 2: Step Through Bounded-Variable Simplex
-At every iteration, non-basic variables are split into **Lower Bound ($L$)** and **Upper Bound ($U$)**.
+At every iteration, nonbasic variables are split into **Lower Bound ($L$)** and **Upper Bound ($U$)**. First choose whether to **Take a step**, declare **The current solution is optimal**, or declare **The objective is unbounded**. For a step, make the following choices.
 
 1. **Select an Entering Variable (from $L \cup U$):**
    * For **maximization**, choose a variable in $L$ with a positive reduced cost (increasing from $l_j$) or a variable in $U$ with a negative reduced cost (decreasing from $u_j$).
@@ -113,7 +113,7 @@ At every iteration, non-basic variables are split into **Lower Bound ($L$)** and
    * Choose a **Basic Variable ($B$)** that hits its lower or upper bound first, and specify whether it exits to **LOWER** or **UPPER**.
    * Choose **Bound Flip** if the entering variable reaches its own opposite bound before any basic variable hits a bound (the basis $B$ does not change, and the variable swaps between $L$ and $U$).
 3. **Click Check / apply decision:**
-   * If the move is valid, the tableau updates and the graph advances to the new extreme point.
+   * If the move is valid, the current solution updates, along with the graph when available. A zero-length pivot changes the basis without moving the point.
    * If the move is invalid, a warning asks you to recheck the method without revealing the answer or changing the current solution.
 4. **Explore Freely:** Use **Undo Step** to backtrack one pivot, **Reset to Iter 0** to restart the problem, or **Get Hint** if you get stuck.
 
@@ -122,18 +122,19 @@ At every iteration, non-basic variables are split into **Lower Bound ($L$)** and
 ## Project Structure
 
 ```text
-bounded_simplex_gui/
+isye6661_final_project/
 ├── requirements.txt    # Python package dependencies
-├── state_schema.py     # Shared dataclasses (LPProblem, PivotAction, SimplexState)
-├── app.py              # Streamlit GUI, input validation, instructions, and controls
-├── tableau_engine.py   # Bounded-variable simplex algorithm, pivot validation, and hints
-└── graph_engine.py     # 2D feasible region and extreme-point trajectory plotting
+├── app.py              # Inputs, practice controls, and session history
+├── state_schema.py     # Shared problem, action, and state dataclasses
+├── algorithm_math.py   # Shared bounded-simplex calculations
+├── tableau_engine.py   # Initialization, decision validation, and hints
+├── algorithm_page.py   # Worked solutions and interactive RREF explanations
+├── graph_engine.py     # 2D feasible region and solution path
+├── feasibility.py      # Feasibility and dependent-row checks
+├── random_problems.py  # Small random practice problems
+├── display_format.py   # Subscripts and numerical display formatting
+└── tests/              # Engine, interface, generation, and degeneracy checks
 ```
-
-### Contributor Integration Guide
-* **`app.py` & `state_schema.py`**: Frontend layout, structured inputs, session history, and shared data contract.
-* **`tableau_engine.py`**: Initializes a feasible basis, validates selected pivots/bound flips, updates the numerical tableau, and provides reduced-cost/ratio-test hints. Shared bounded-simplex calculations live in `algorithm_math.py`.
-* **`graph_engine.py`**: Implement `render_feasible_region` returning a Matplotlib `Figure`.
 
 ---
 
@@ -168,6 +169,8 @@ Build the problem, then choose the next action: take a step, declare optimality,
 
 **Get Hint** explains the equation or tableau entries to use, without naming the answer. Choose the hint topic and calculation method. **Show solution** reveals definitions, initialization, and steps 1–6 using the current problem's numbers. **Without tableau** uses matrix calculations; **With tableau** reads reduced costs and entering columns from the tableau and shows a preview of the updated tableau. Revealing a solution fills in a valid next decision, entering variable, leaving action, and bound (or the correct stopping conclusion). An already valid entering choice is retained. It does not apply a step; click **Check / apply decision** to continue. The solution is hidden again after a step, undo, reset, or rebuild.
 
+In **With tableau**, step 6 includes an **RREF and Value-column calculations** dropdown. Expand each row-operation arrow to see its calculation and the resulting coefficient table, including changes to the x₀ row. The **Update values using θ** dropdown shows the arithmetic for the current variable values and objective. The Value column stores current values, not a conventional RHS, so it is updated separately from the coefficient row operations. Bound flips update values and bound assignments without RREF.
+
 The graph stays to the right of the scrollable practice panel on a wide screen. If N − m = 2, it shows the full feasible region within the viewing window. Otherwise no graph is shown and the practice panel uses the full width. On narrow screens, the layout may stack vertically.
 
 Notation and the six-step order follow the supplied primal-simplex notes, with bounds from Tovey §6.1. B is the basis matrix; calligraphic B and N are index sets; scalar N counts variables after slacks/surplus variables.
@@ -178,7 +181,7 @@ A basic variable at a bound triggers a degeneracy explanation. Zero-length pivot
 
 Automatic solution choices prefer the smallest-index improving variable and smallest-index tied leaving candidate, including bound flips, skipping visited states. This is a bounded-aware no-repeat safeguard, not a claim that ordinary Bland's theorem directly covers every bounded-variable case (Tovey §6.8, problem 34 asks that question separately). If all available moves revisit states, the app asks the user to undo and try another branch. Undo/reset discard the abandoned path. Floating-point comparisons use the engine tolerance.
 
-Regression checks cover zero-length progress, the classic six-pivot cycle, automatic termination on that example, and basis signatures that distinguish lower/upper assignments. The earlier pending degeneracy item is now addressed by these safeguards; the deliberate limitation is that manual paths may require backtracking.
+Regression checks cover zero-length progress, the classic six-pivot cycle, automatic termination on that example, and basis signatures that distinguish lower/upper assignments. Manual paths may require backtracking. There is no separate degeneracy preset.
 
 ### Numerical tableau
 
@@ -187,8 +190,8 @@ Following Tovey §6.1, columns contain $B^{-1}A$, the first row, x₀, contains 
 
 ### Textbook presets
 
-- **Tovey §6.1, Figure 6.1** (PDF pages 232–233): minimize −x₁ − 10x₂ with x₁+x₂ ≤ 12, x₁+x₂ ≥ −2, −x₁+3x₂ ≤ 15, −6 ≤ x₁ ≤ 8, and 2 ≤ x₂ ≤ 6. The app adds the textbook's slack/surplus columns automatically. N=5, m=3, so the full feasible region can be plotted.
-- **Tovey Example 6.1** (PDF page 236 onward): the four-variable bounded problem with objective 50x₁+100x₂+150x₃−50x₄ and the book's constraints and bounds. N=7, m=3, so use either calculation method without a graph; the full feasible region is not two-dimensional.
+- **Example 1 — Tovey §6.1, Figure 6.1** (PDF pages 232–233): minimize −x₁ − 10x₂ with x₁+x₂ ≤ 12, x₁+x₂ ≥ −2, −x₁+3x₂ ≤ 15, −6 ≤ x₁ ≤ 8, and 2 ≤ x₂ ≤ 6. The app adds the textbook's slack/surplus columns automatically. N=5, m=3, so the full feasible region can be plotted.
+- **Example 2 — Tovey Example 6.1** (PDF page 236 onward): the four-variable bounded problem with objective 50x₁+100x₂+150x₃−50x₄ and the book's constraints and bounds. N=7, m=3, so use either calculation method without a graph; the full feasible region is not two-dimensional.
 
 These presets reproduce the textbook LPs. Slack/surplus variables continue the original variable numbering as xₙ₊₁, …, xₙ₊ₖ, where k is the number of inequality rows and N = n + k, matching Tovey’s notation. Equality rows do not add a variable.
 
