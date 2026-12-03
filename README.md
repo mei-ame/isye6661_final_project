@@ -168,13 +168,11 @@ Build the problem, then choose the next action: take a step, declare optimality,
 
 **Get Hint** explains the equation or tableau entries to use, without naming the answer. Choose the hint topic and calculation method. **Show solution** reveals definitions, initialization, and steps 1–6 using the current problem's numbers. **Without tableau** uses matrix calculations; **With tableau** reads reduced costs and entering columns from the tableau and shows a preview of the updated tableau. Revealing a solution fills in a valid next decision, entering variable, leaving action, and bound (or the correct stopping conclusion). An already valid entering choice is retained. It does not apply a step; click **Check / apply decision** to continue. The solution is hidden again after a step, undo, reset, or rebuild.
 
-The graph stays to the right of the scrollable practice panel on a wide screen. If N − m = 2, it shows the full feasible region within the viewing window. Otherwise it shows a labeled two-variable projection of the current point and completed path, with selectable axes; it does not shade or claim to show the full feasible region. On narrow screens, the layout may stack vertically.
+The graph stays to the right of the scrollable practice panel on a wide screen. If N − m = 2, it shows the full feasible region within the viewing window. Otherwise no graph is shown and the practice panel uses the full width. On narrow screens, the layout may stack vertically.
 
 Notation and the six-step order follow the supplied primal-simplex notes, with bounds from Tovey §6.1. B is the basis matrix; calligraphic B and N are index sets; scalar N counts variables after slacks/surplus variables.
 
 ## Degeneracy and cycling safeguards
-
-The **Degeneracy — zero-length pivot (2D)** preset is a constructed example: maximize x₁+2x₂ subject to x₁−x₂≤0, x₂≤2, and 0≤x₁,x₂≤3. Entering x₁ from the initial slack basis gives a zero-length pivot; then x₂ can move toward the optimum.
 
 A basic variable at a bound triggers a degeneracy explanation. Zero-length pivots are allowed and update the basis even when the point and objective stay unchanged. The revealed solution identifies tied minimum ratios; manual tied choices are accepted unless they repeat a previous basis and L/U assignments. Repeated states are blocked before modifying history.
 
@@ -190,7 +188,7 @@ Following Tovey §6.1, columns contain $B^{-1}A$, the first row, x₀, contains 
 ### Textbook presets
 
 - **Tovey §6.1, Figure 6.1** (PDF pages 232–233): minimize −x₁ − 10x₂ with x₁+x₂ ≤ 12, x₁+x₂ ≥ −2, −x₁+3x₂ ≤ 15, −6 ≤ x₁ ≤ 8, and 2 ≤ x₂ ≤ 6. The app adds the textbook's slack/surplus columns automatically. N=5, m=3, so the full feasible region can be plotted.
-- **Tovey Example 6.1** (PDF page 236 onward): the four-variable bounded problem with objective 50x₁+100x₂+150x₃−50x₄ and the book's constraints and bounds. N=7, m=3, so use either calculation method and the point/path projection; the full feasible region is not two-dimensional.
+- **Tovey Example 6.1** (PDF page 236 onward): the four-variable bounded problem with objective 50x₁+100x₂+150x₃−50x₄ and the book's constraints and bounds. N=7, m=3, so use either calculation method without a graph; the full feasible region is not two-dimensional.
 
 These presets reproduce the textbook LPs. Slack/surplus variables continue the original variable numbering as xₙ₊₁, …, xₙ₊ₖ, where k is the number of inequality rows and N = n + k, matching Tovey’s notation. Equality rows do not add a variable.
 

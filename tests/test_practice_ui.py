@@ -52,12 +52,12 @@ class PracticeTests(unittest.TestCase):
         next(t for t in app.toggle if t.label=='Show solution').set_value(True).run();self.clean()
         self.assertTrue(app.latex)
         app.radio(key='calculation_method').set_value('With tableau').run();self.clean()
-        self.assertTrue(any('x0' in d.value.index for d in app.dataframe))
+        self.assertTrue(any('x₀' in d.value.index for d in app.dataframe))
         self.assertEqual(len(app.session_state['history']),1)
         self.assertTrue((original==app.session_state['history'][-1].current_x).all())
         next(t for t in app.toggle if t.label=='Show solution').set_value(False).run();self.clean()
         self.assertEqual(len(app.latex), 1)
-        self.assertFalse(any('x0' in d.value.index for d in app.dataframe))
+        self.assertFalse(any('x₀' in d.value.index for d in app.dataframe))
         model=app.session_state['problem'];state=app.session_state['history'][-1]
         for mode in ['With tableau','Without tableau']:
             for topic in ['Entering variable','Leaving variable / bounds','Optimality / unboundedness']:
@@ -104,7 +104,7 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(len(app.session_state['history']),1)
         self.assertEqual(len(app.latex), 1)
 
-    def test_incorrect_conclusion_and_projection(self):
+    def test_incorrect_conclusion_and_no_graph_for_larger_problem(self):
         app=self.app
         expected=app.session_state['history'][-1].status
         wrong='The objective is unbounded' if expected!='UNBOUNDED' else 'The current solution is optimal'
@@ -114,12 +114,11 @@ class PracticeTests(unittest.TestCase):
         self.assertEqual(len(app.latex), 1)
         self.assertEqual(len(app.session_state['history']),1)
         preset=next(w for w in app.selectbox if w.label=='Load Preset Example')
-        preset.set_value('Tovey Example 6.1 (bounded-variable tableau)')
+        preset.set_value('Example 2')
         self.button('Apply Preset').click().run();self.clean()
         self.button('Build Problem & Start').click().run();self.clean()
-        self.assert_graph(app)
-        self.assertTrue(any('projection' in c.value for c in app.caption))
-        self.assertTrue(any(w.label=='Horizontal axis' for w in app.selectbox))
+        self.assertFalse(any('data:image/png;base64,' in item.value for item in app.markdown))
+        self.assertFalse(any(w.label=='Horizontal axis' for w in app.selectbox))
         self.assertEqual(len(app.latex), 1)
 
 if __name__=='__main__': unittest.main()

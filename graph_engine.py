@@ -6,6 +6,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from display_format import display_name
 
 TOL = 1e-9
 
@@ -67,9 +68,9 @@ def reduced_constraints(problem, offset, transform):
     for j, name in enumerate(problem.var_names):
         e = np.eye(problem.num_vars)[j]
         if np.isfinite(problem.lower_bounds[j]):
-            add(-e, -problem.lower_bounds[j], f'{name} ≥ {problem.lower_bounds[j]:g}')
+            add(-e, -problem.lower_bounds[j], f'{display_name(name)} ≥ {problem.lower_bounds[j]:g}')
         if np.isfinite(problem.upper_bounds[j]):
-            add(e, problem.upper_bounds[j], f'{name} ≤ {problem.upper_bounds[j]:g}')
+            add(e, problem.upper_bounds[j], f'{display_name(name)} ≤ {problem.upper_bounds[j]:g}')
     return np.asarray(H).reshape(-1, transform.shape[1]), np.asarray(h), labels
 
 
@@ -149,7 +150,7 @@ def render_feasible_region(problem, state):
         ax.annotate(f'Iter {state.iteration}', point, xytext=(8,8), textcoords='offset points')
     else:
         ax.text(.02, .02, 'Current engine state is infeasible; marker omitted.', transform=ax.transAxes, fontsize=9)
-    ax.set(xlim=(low[0], high[0]), ylim=(low[1], high[1]), xlabel=problem.var_names[free[0]], ylabel=problem.var_names[free[1]], title='Feasible Region — Two Nonbasic Variables (N − m = 2)')
+    ax.set(xlim=(low[0], high[0]), ylim=(low[1], high[1]), xlabel=display_name(problem.var_names[free[0]]), ylabel=display_name(problem.var_names[free[1]]), title='Feasible Region — Two Nonbasic Variables (N − m = 2)')
     ax.grid(alpha=.3)
     ax.legend(fontsize=7, loc='best')
     fig.tight_layout()
@@ -175,6 +176,6 @@ def render_projected_path(problem, state, first=0, second=1):
         if np.isfinite(problem.upper_bounds[j]): high[k]=max(high[k],problem.upper_bounds[j])
     margin=np.maximum(.15*(high-low),1.)
     ax.set(xlim=(low[0]-margin[0],high[0]+margin[0]),ylim=(low[1]-margin[1],high[1]+margin[1]),
-           xlabel=problem.var_names[first],ylabel=problem.var_names[second],title='Current point and path — projection')
+           xlabel=display_name(problem.var_names[first]),ylabel=display_name(problem.var_names[second]),title='Current point and path — projection')
     ax.grid(alpha=.3);ax.legend(fontsize=8);fig.tight_layout()
     return fig
