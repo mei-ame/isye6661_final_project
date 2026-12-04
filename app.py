@@ -1,4 +1,5 @@
 import base64
+from types import SimpleNamespace
 from io import BytesIO
 import numpy as np
 import pandas as pd
@@ -8,7 +9,7 @@ from state_schema import LPProblem, PivotAction
 import tableau_engine
 import graph_engine
 from algorithm_page import render_solution
-from algorithm_math import equality_form, improving_variables, step_details, unseen_step, degenerate_variables, basis_signature
+from algorithm_math import InfeasibleBasicSolution, equality_form, improving_variables, step_details, unseen_step, degenerate_variables, basis_signature
 from random_problems import generate_problem
 from display_format import display_name, display_number
 
@@ -129,6 +130,7 @@ with st.sidebar:
         chosen_problem = PRESETS[selected_preset]
     if chosen_problem is not None:
         st.session_state.build_error = ""
+        st.session_state.pop("infeasible_preview", None)
         st.session_state.preset_data = chosen_problem
         st.session_state.form_version += 1
         st.session_state.problem = None
@@ -280,9 +282,14 @@ with st.sidebar:
         st.session_state.history = []
         st.session_state.hint_text = ""
         st.session_state.build_error = ""
+        st.session_state.pop("infeasible_preview", None)
         st.session_state.pop("algorithm_problem", None)
         try:
             initial_state = tableau_engine.initialize_simplex(prob, nonbasic_bounds)
+        except InfeasibleBasicSolution as exc:
+            st.session_state.build_error = str(exc)
+            if nonbasic_bounds is not None and len(equality_form(prob).names) - prob.num_constraints == 2:
+                st.session_state.infeasible_preview = (prob, exc.x[:prob.num_vars])
         except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
             st.session_state.build_error = str(exc)
         else:
@@ -297,6 +304,23 @@ with st.sidebar:
 # One practice workspace: decisions and optional solution on the left, graph on the right.
 if st.session_state.get("build_error"):
     st.error(display_name(st.session_state.build_error))
+    preview = st.session_state.get("infeasible_preview")
+    if preview is not None:
+        preview_problem, point = preview
+        st.subheader('Chosen initial basic solution')
+        fig = graph_engine.render_feasible_region(
+            preview_problem, SimpleNamespace(current_x=point, point_history=[], iteration=0),
+            show_infeasible=True,
+        )
+        buffer = BytesIO()
+        try:
+            fig.savefig(buffer, format='png', dpi=150, bbox_inches='tight')
+            encoded = base64.b64encode(buffer.getvalue()).decode('ascii')
+        finally:
+            graph_engine.plt.close(fig)
+        st.markdown(f'<img alt="Infeasible initial solution graph" src="data:image/png;base64,{encoded}" '
+                    'style="display:block;width:100%;max-width:850px;height:auto;" />', unsafe_allow_html=True)
+        st.caption('The red × marks your chosen initial point. Revise the basic/nonbasic choices or bounds in the sidebar and build again.')
     st.stop()
 if st.session_state.problem is None or not st.session_state.history:
     st.info("Configure your LP in the sidebar, then click Build Problem & Start.")

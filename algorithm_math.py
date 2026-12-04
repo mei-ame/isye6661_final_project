@@ -37,6 +37,13 @@ def equality_form(problem):
                  np.r_[problem.upper_bounds, np.full(len(rows), np.inf)], names, problem.sense, n)
 
 
+class InfeasibleBasicSolution(ValueError):
+    """A finite basic solution whose values violate bounds."""
+    def __init__(self, message, x):
+        super().__init__(message)
+        self.x = np.array(x, copy=True)
+
+
 def make_state(model, basis, x, iteration=0):
     basis = list(basis)
     nonbasic = [j for j in range(len(model.c)) if j not in basis]
@@ -62,8 +69,8 @@ def make_state(model, basis, x, iteration=0):
             violations.append(f'{model.names[j]} = {x[j]:g} is above its upper bound of {model.upper[j]:g}')
     if violations:
         values = ', '.join(f'{name} = {value:g}' for name, value in zip(model.names, x))
-        raise ValueError(f'This basic solution is infeasible. The equations give {values}. '
-                         + '. '.join(violations) + '.')
+        raise InfeasibleBasicSolution(f'This basic solution is infeasible. The equations give {values}. '
+                         + '. '.join(violations) + '.', x)
     return dict(basis=basis, nonbasic=nonbasic, lower=lower, upper=upper, x=x, iteration=iteration)
 
 

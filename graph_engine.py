@@ -85,7 +85,7 @@ def _clip(poly, a, b):
     return np.asarray(out).reshape(-1, 2)
 
 
-def render_feasible_region(problem, state):
+def render_feasible_region(problem, state, *, show_infeasible=False):
     fig, ax = plt.subplots(figsize=(7, 6))
     def message(text):
         ax.text(.5, .5, text, ha='center', va='center', transform=ax.transAxes, wrap=True)
@@ -106,6 +106,8 @@ def render_feasible_region(problem, state):
             if np.all(H @ point <= h + TOL):
                 vertices.append(point)
     anchors = list(vertices)
+    if show_infeasible and np.all(np.isfinite(state.current_x)):
+        anchors.append(np.asarray(state.current_x)[free])
     for k, j in enumerate(free):
         for bound in (problem.lower_bounds[j], problem.upper_bounds[j]):
             if np.isfinite(bound):
@@ -148,6 +150,10 @@ def render_feasible_region(problem, state):
         point = state.current_x[free]
         ax.scatter(*point, color='crimson', s=90, zorder=5, label='Current point')
         ax.annotate(f'Iter {state.iteration}', point, xytext=(8,8), textcoords='offset points')
+    elif show_infeasible:
+        point = np.asarray(state.current_x)[free]
+        ax.scatter(*point, color='crimson', marker='X', s=110, zorder=6, label='Chosen initial point (infeasible)')
+        ax.annotate('Infeasible initial point', point, xytext=(8,8), textcoords='offset points')
     else:
         ax.text(.02, .02, 'Current engine state is infeasible; marker omitted.', transform=ax.transAxes, fontsize=9)
     ax.set(xlim=(low[0], high[0]), ylim=(low[1], high[1]), xlabel=display_name(problem.var_names[free[0]]), ylabel=display_name(problem.var_names[free[1]]), title='Feasible Region — Two Nonbasic Variables (N − m = 2)')
