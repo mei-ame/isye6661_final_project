@@ -122,10 +122,9 @@ with st.sidebar:
     chosen_problem = None
     if selected_preset == "Random practice problem":
         random_mode = st.radio("Random problem type", ["2D graph (N − m = 2)", "Any small problem"], key="random_mode")
-        unrestricted = st.checkbox("Include one unrestricted variable")
-        st.caption("2–4 original variables, 1–3 constraint rows, and a bounded feasible region. The 2D option uses two original variables.")
+        st.caption("2–4 original variables and at most 10 variables after slacks. The generated feasible region is bounded; the 2D option uses two original variables.")
         if st.button("Generate problem", key="generate_problem", use_container_width=True):
-            chosen_problem = generate_problem(graph_only=random_mode == "2D graph (N − m = 2)", unrestricted=unrestricted)
+            chosen_problem = generate_problem(graph_only=random_mode == "2D graph (N − m = 2)")
     elif st.button("Apply Preset", use_container_width=True):
         chosen_problem = PRESETS[selected_preset]
     if chosen_problem is not None:
