@@ -7,6 +7,7 @@ Zero-length pivots are allowed. Repeated basis/bound states are blocked by the e
 from dataclasses import dataclass
 from itertools import combinations
 import numpy as np
+from scipy.linalg import null_space
 from scipy.optimize import linprog
 
 TOL = 1e-8
@@ -42,45 +43,100 @@ def make_state(model, basis, x, iteration=0):
     x = np.array(x, dtype=float, copy=True)
     lower, upper = [], []
     for j in nonbasic:
-        if np.isfinite(model.lower[j]) and abs(x[j]-model.lower[j]) <= TOL:
+        dl, du = abs(x[j]-model.lower[j]), abs(x[j]-model.upper[j])
+        if dl <= TOL and dl <= du:
             lower.append(j); x[j] = model.lower[j]
-        elif np.isfinite(model.upper[j]) and abs(x[j]-model.upper[j]) <= TOL:
+        elif du <= TOL:
             upper.append(j); x[j] = model.upper[j]
         else:
             raise ValueError('A nonbasic variable must be at a finite bound.')
     B = model.A[:, basis]
     x[basis] = np.linalg.solve(B, model.b-model.A[:, nonbasic]@x[nonbasic])
-    if not np.all(x >= model.lower-TOL) or not np.all(x <= model.upper+TOL):
-        raise ValueError('The selected basis does not give a feasible basic solution.')
+    if not np.all(np.isfinite(x)):
+        raise ValueError('The basis solve did not give finite values.')
+    violations = []
+    for j in basis:
+        if x[j] < model.lower[j] - TOL:
+            violations.append(f'{model.names[j]} = {x[j]:g} is below its lower bound of {model.lower[j]:g}')
+        elif x[j] > model.upper[j] + TOL:
+            violations.append(f'{model.names[j]} = {x[j]:g} is above its upper bound of {model.upper[j]:g}')
+    if violations:
+        values = ', '.join(f'{name} = {value:g}' for name, value in zip(model.names, x))
+        raise ValueError(f'This basic solution is infeasible. The equations give {values}. '
+                         + '. '.join(violations) + '.')
     return dict(basis=basis, nonbasic=nonbasic, lower=lower, upper=upper, x=x, iteration=iteration)
 
 
-def initialize(model):
-    # Prefer the familiar slack basis and original variables at lower bounds.
+def chosen_basic_solution(model, nonbasic_bounds):
+    """Fix the chosen nonbasic variables at finite bounds and solve for the rest."""
     m, N = model.A.shape
-    if N-model.n == m and np.all(np.isfinite(model.lower[:model.n])):
-        try:
-            return make_state(model, range(model.n, N), model.lower.copy())
-        except (ValueError, np.linalg.LinAlgError):
-            pass
-    # Obtain a feasible vertex, then recover a basis: every variable strictly
-    # between its bounds must be basic. Bound variables complete the basis.
-    result = linprog(np.zeros(N), A_eq=model.A, b_eq=model.b,
-                     bounds=[(None if np.isneginf(l) else l, None if np.isposinf(u) else u)
-                             for l,u in zip(model.lower,model.upper)], method='highs-ds')
+    if len(nonbasic_bounds) != N - m:
+        raise ValueError(f'Choose exactly {N-m} nonbasic variables. You selected {len(nonbasic_bounds)}.')
+    x = np.zeros(N)
+    for name, side in nonbasic_bounds.items():
+        if name not in model.names or side not in ('LOWER', 'UPPER'):
+            raise ValueError('Choose a model variable and a lower or upper bound.')
+        j = model.names.index(name)
+        x[j] = model.lower[j] if side == 'LOWER' else model.upper[j]
+        if not np.isfinite(x[j]):
+            raise ValueError(f'{name} has no finite {side.lower()} bound.')
+    basis = [j for j, name in enumerate(model.names) if name not in nonbasic_bounds]
+    if np.linalg.matrix_rank(model.A[:, basis]) < m:
+        raise ValueError('The selected basic columns are linearly dependent. Choose a different set of nonbasic variables.')
+    return make_state(model, basis, x)
+
+
+def initialize(model):
+    m, N = model.A.shape
+    # linprog minimizes: the worst value for a maximizer is min cᵀx.
+    opposite = model.c if model.sense == 'max' else -model.c
+    if N - model.n == m:
+        # When the worst corner of the variable box is feasible, the slack
+        # basis already attains the opposite optimum (including objective ties).
+        corner = np.where(opposite[:model.n] < 0, model.upper[:model.n], model.lower[:model.n])
+        if np.all(np.isfinite(corner)):
+            try:
+                return make_state(model, range(model.n, N), np.r_[corner, np.zeros(m)])
+            except ValueError:
+                pass
+    free = np.isneginf(model.lower) & np.isposinf(model.upper)
+    if free.any() and np.linalg.matrix_rank(model.A[:, free]) < free.sum():
+        raise ValueError('The feasible region contains a line. Its unrestricted variables cannot all be basic, so there is no starting vertex.')
+    bounds = list(zip(model.lower, model.upper))
+    result = linprog(opposite, A_eq=model.A, b_eq=model.b, bounds=bounds, method='highs-ds')
+    if result.status == 3:
+        result = linprog(np.zeros(N), A_eq=model.A, b_eq=model.b, bounds=bounds, method='highs-ds')
     if not result.success:
         raise ValueError('Could not construct a feasible starting basis.')
     x = result.x
-    required = [j for j in range(N) if not (abs(x[j]-model.lower[j]) <= TOL or abs(x[j]-model.upper[j]) <= TOL)]
-    others = [j for j in range(N) if j not in required]
-    if len(required) <= m:
-        for extra in combinations(others, m-len(required)):
-            basis = required+list(extra)
-            if np.linalg.matrix_rank(model.A[:,basis]) == m:
-                try:
-                    return make_state(model,basis,x)
-                except (ValueError,np.linalg.LinAlgError):
-                    continue
+    # With free variables the solver may return a point inside an optimal face.
+    # Keep its active bounds and move on that face until a basis can contain
+    # all variables that are strictly between bounds.
+    while True:
+        required = np.flatnonzero((x > model.lower + TOL) & (x < model.upper - TOL)).tolist()
+        if not required:
+            break
+        directions = null_space(model.A[:, required])
+        if directions.shape[1] == 0:
+            break
+        direction = directions[:, 0]
+        hits = [(float((bound - x[j]) / d), j, bound)
+                for j, d in zip(required, direction) if d != 0
+                for bound in (model.lower[j], model.upper[j]) if np.isfinite(bound)]
+        if not hits:
+            raise ValueError('Could not construct a numerically reliable starting basis.')
+        step, hit, bound = min(hits, key=lambda item: abs(item[0]))
+        x[required] += step * direction
+        x[hit] = bound
+    # Prefer slack/surplus columns when several bases represent the same vertex.
+    others = sorted((j for j in range(N) if j not in required), key=lambda j: j < model.n)
+    for extra in combinations(others, m-len(required)):
+        basis = required+list(extra)
+        if np.linalg.matrix_rank(model.A[:,basis]) == m:
+            try:
+                return make_state(model,basis,x)
+            except (ValueError,np.linalg.LinAlgError):
+                continue
     raise ValueError('Could not construct a numerically reliable starting basis.')
 
 

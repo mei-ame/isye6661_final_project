@@ -9,7 +9,6 @@ import tableau_engine
 import graph_engine
 from algorithm_page import render_solution
 from algorithm_math import equality_form, improving_variables, step_details, unseen_step, degenerate_variables, basis_signature
-from feasibility import has_feasible_region, dependent_constraint_rows
 from random_problems import generate_problem
 from display_format import display_name, display_number
 
@@ -94,8 +93,8 @@ with st.expander("How to Use This Tool (Student Instructions)", expanded=False):
         * $n$ is the number of variables **before** adding slack/surplus variables, and $m$ is the number of input constraint rows (excluding variable bounds). Define $N = n +$ the number of inequality rows: $N$ counts variables **after** adding slack/surplus variables. Each inequality becomes an equality; the number of rows remains $m$.
         * With independent equality-form rows, there are $m$ basic variables and $N-m$ nonbasic variables. Full **2D plotting** is available when $N-m=2$. Dependent equality-form rows are rejected, with the dependent constraints identified. Remove or revise them before building.
         * For plotting, we choose a basis and use its two **nonbasic variables** as the horizontal and vertical axes. The equations express the **basic variables** in terms of those two nonbasic variables. As simplex pivots change which variables are basic and nonbasic, the graph keeps the original axis variables so you can follow the path on the same graph; an axis variable may become basic after a pivot.
-        * Enter objective coefficients $c_j$, variable bounds $l_j \\le x_j \\le u_j$ (check **∞** if there is no upper bound), and each constraint row.
-        * Click **Build Problem & Start** to lock in the problem and generate the initial extreme point.
+        * Enter objective coefficients, variable bounds, and each constraint row. Check **l=−∞** or **u=∞** for a missing bound. Checking both makes the variable unrestricted.
+        * Under **Initial basic solution**, choose **Automatic** or **Choose my own**. For a manual start, put each nonbasic variable at a finite bound. Click **Build Problem & Start** to check the resulting basic values and start from a feasible choice.
 
         **2. Execute Bounded-Variable Simplex Steps**
         * Every non-basic variable is either at its **Lower Bound ($L$)** or **Upper Bound ($U$)**.
@@ -122,9 +121,10 @@ with st.sidebar:
     chosen_problem = None
     if selected_preset == "Random practice problem":
         random_mode = st.radio("Random problem type", ["2D graph (N − m = 2)", "Any small problem"], key="random_mode")
-        st.caption("2–4 original variables, 1–3 constraint rows; N ≤ 7 and N − m ≤ 4. Integer coefficients of magnitude ≤ 5, finite bounds, and a feasible starting basis. The 2D option uses two original variables.")
+        unrestricted = st.checkbox("Include one unrestricted variable")
+        st.caption("2–4 original variables, 1–3 constraint rows, and a bounded feasible region. The 2D option uses two original variables.")
         if st.button("Generate problem", key="generate_problem", use_container_width=True):
-            chosen_problem = generate_problem(graph_only=random_mode == "2D graph (N − m = 2)")
+            chosen_problem = generate_problem(graph_only=random_mode == "2D graph (N − m = 2)", unrestricted=unrestricted)
     elif st.button("Apply Preset", use_container_width=True):
         chosen_problem = PRESETS[selected_preset]
     if chosen_problem is not None:
@@ -195,12 +195,16 @@ with st.sidebar:
         default_ub = p["ub"][j] if (p and j < len(p["ub"])) else 5.0
         default_inf = p["ub_inf"][j] if (p and j < len(p["ub_inf"])) else False
 
-        b_col1, b_col2, b_col3 = st.columns([2, 2, 1.3])
+        default_lb_inf = p["lb_inf"][j] if p and j < len(p.get("lb_inf", [])) else False
+        b_col1, b_col2 = st.columns(2)
         with b_col1:
-            lb = st.number_input(f"l ({display_name(var_names[j])})", value=float(default_lb), step=1.0, key=f"lb_{j}_{v}")
-        with b_col3:
-            is_inf = st.checkbox("u=∞", value=default_inf, key=f"inf_{j}_{v}")
+            if st.checkbox("l=−∞", value=default_lb_inf, key=f"lb_inf_{j}_{v}"):
+                st.text_input(f"l ({display_name(var_names[j])})", value="−∞", disabled=True, key=f"lb_disp_{j}_{v}")
+                lb = -np.inf
+            else:
+                lb = st.number_input(f"l ({display_name(var_names[j])})", value=float(default_lb), step=1.0, key=f"lb_{j}_{v}")
         with b_col2:
+            is_inf = st.checkbox("u=∞", value=default_inf, key=f"inf_{j}_{v}")
             if is_inf:
                 st.text_input(f"u ({display_name(var_names[j])})", value="∞", disabled=True, key=f"ub_disp_{j}_{v}")
                 ub = np.inf
@@ -238,8 +242,33 @@ with st.sidebar:
             default_b = p["b"][i] if (p and i < len(p["b"])) else 5.0
             b_vals.append(st.number_input("RHS", value=float(default_b), step=1.0, key=f"b_{i}_{v}"))
 
-    if "build_error" not in st.session_state:
-        st.session_state.build_error = ""
+    prob = LPProblem(
+        sense=sense, num_vars=int(num_vars), num_constraints=int(num_constraints),
+        c=np.array(c_vals), A=A_mat, ineq_senses=ineq_list, b=np.array(b_vals),
+        lower_bounds=np.array(lb_vals), upper_bounds=np.array(ub_vals), var_names=var_names,
+    )
+    start_mode = st.radio("Initial basic solution", ["Automatic", "Choose my own"], key=f"start_mode_{v}")
+    nonbasic_bounds = None
+    if start_mode == "Choose my own":
+        model = equality_form(prob)
+        needed = len(model.names) - num_constraints
+        if needed >= 0:
+            st.caption(f"Set {needed} nonbasic variables at finite bounds. Leave {num_constraints} basic. An unrestricted variable must be basic.")
+        added = [f" ({'slack' if sign == '<=' else 'surplus'} for row {i+1})"
+                 for i, sign in enumerate(ineq_list) if sign != "="]
+        nonbasic_bounds = {}
+        for j, name in enumerate(model.names):
+            lo, hi = model.lower[j], model.upper[j]
+            labels = {"BASIC": "Basic"}
+            if np.isfinite(lo):
+                labels["LOWER"] = f"Lower bound ({display_number(lo)})"
+            if np.isfinite(hi) and hi != lo:
+                labels["UPPER"] = f"Upper bound ({display_number(hi)})"
+            label = display_name(name) + (added[j-num_vars] if j >= num_vars else "")
+            role = st.selectbox(label, list(labels), format_func=labels.get,
+                                disabled=len(labels) == 1, key=f"start_{name}_{v}")
+            if role != "BASIC":
+                nonbasic_bounds[name] = role
 
     # Build / Validate Button
     st.divider()
@@ -251,48 +280,18 @@ with st.sidebar:
         st.session_state.history = []
         st.session_state.hint_text = ""
         st.session_state.build_error = ""
-        if any(lo > hi for lo, hi in zip(lb_vals, ub_vals)):
-            st.session_state.build_error = "No feasible region. The given constraints must have a feasible region."
-            st.rerun()
+        st.session_state.pop("algorithm_problem", None)
+        try:
+            initial_state = tableau_engine.initialize_simplex(prob, nonbasic_bounds)
+        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+            st.session_state.build_error = str(exc)
         else:
-            prob = LPProblem(
-                sense=sense,
-                num_vars=int(num_vars),
-                num_constraints=int(num_constraints),
-                c=np.array(c_vals, dtype=float),
-                A=A_mat,
-                ineq_senses=ineq_list,
-                b=np.array(b_vals, dtype=float),
-                lower_bounds=np.array(lb_vals, dtype=float),
-                upper_bounds=np.array(ub_vals, dtype=float),
-                var_names=var_names,
-            )
-            try:
-                feasible = has_feasible_region(prob)
-            except (ValueError, RuntimeError) as exc:
-                st.session_state.build_error = str(exc)
-                st.rerun()
-            if not feasible:
-                st.session_state.build_error = "No feasible region. The given constraints must have a feasible region."
-                st.rerun()
-            dependencies = dependent_constraint_rows(prob)
-            if dependencies:
-                st.session_state.build_error = (
-                    "Dependent constraint rows. The given constraints must have linearly independent rows after adding slack/surplus variables. "
-                    + " ".join(dependencies)
-                    + " Remove or revise the listed dependent constraints and build again."
-                )
-                st.rerun()
-            st.session_state.pop("algorithm_problem", None)
-            try:
-                initial_state = tableau_engine.initialize_simplex(prob)
-            except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-                st.session_state.build_error = f"Could not initialize the simplex basis: {exc}"
-                st.rerun()
-            st.session_state.problem = prob
-            st.session_state.history = [initial_state]
-            st.session_state.hint_text = ""
-            st.rerun()
+            if initial_state.status == 'INFEASIBLE':
+                st.session_state.build_error = initial_state.feedback_message
+            else:
+                st.session_state.problem = prob
+                st.session_state.history = [initial_state]
+        st.rerun()
 
 
 # One practice workspace: decisions and optional solution on the left, graph on the right.

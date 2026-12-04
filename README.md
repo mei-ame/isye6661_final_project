@@ -6,7 +6,7 @@ An interactive GUI for learning and practicing the **Bounded Variable Simplex Me
 
 ## Features
 
-* **Structured LP Builder:** Define maximization or minimization problems by selecting the number of variables ($n$) and constraints ($m$), entering numeric coefficients, choosing inequality signs ($\le, =, \ge$), and setting explicit lower and upper bounds ($l_j \le x_j \le u_j$, including $+\infty$).
+* **Structured LP Builder:** Define maximization or minimization problems by selecting the number of variables ($n$) and constraints ($m$), entering numeric coefficients, choosing inequality signs ($\le, =, \ge$), and setting explicit lower and upper bounds ($l_j \le x_j \le u_j$, including $-\infty$ and $+\infty$).
 * **Preset Teaching Examples:** Load **Example 1** (2D geometry) or **Example 2** (four-variable bounded problem), both from Tovey §6.1. Random practice problems are also available.
 * **Interactive Bounded-Simplex Controls:** Partition variables across the Basic ($B$), Non-basic Lower ($L$), and Non-basic Upper ($U$) sets, execute basis pivots or `BOUND_FLIP` moves, and receive validation feedback on illegal steps.
 * **Live Visualization:** View the feasible region, constraint boundaries, variable box bounds, simplex path history, and current extreme point (available when $N-m=2$).
@@ -99,9 +99,9 @@ Your default web browser will automatically open to `http://localhost:8501`. To 
 1. **Use a Preset (Optional):** Select a preset example from the dropdown and click **Apply Preset** to pre-fill a working problem.
 2. **Choose problem size and objective:** Under **Objective**, select **max** to maximize or **min** to minimize. Set **Variables (n)** to 2–5 input variables before adding slacks/surplus variables and **Constraint rows (m)** to 1–6 rows, excluding variable bounds. These are the manual input limits; random generation uses smaller limits (see below).
    * *Note:* Full 2D plotting requires **$N-m=2$**. Other models support both calculation methods, with no graph.
-3. **Enter Objective & Bounds:** Fill in the objective coefficients $c_j$ and bounds $l_j \le x_j \le u_j$. Check the **u = ∞** box if a variable has no finite upper bound.
+3. **Enter Objective & Bounds:** Fill in the objective coefficients $c_j$ and bounds $l_j \le x_j \le u_j$. Check **l=−∞** for a missing lower bound or **u=∞** for a missing upper bound. Check both for an unrestricted variable.
 4. **Enter Constraints:** Fill in each constraint row ($A_{ij}$, inequality sign, and RHS $b_i$).
-5. Click **Build Problem & Start** to validate your LP and generate Iteration 0.
+5. Under **Initial basic solution**, keep **Automatic** or select **Choose my own**. For a manual start, assign exactly $N-m$ variables to finite bounds and leave the rest basic. Slack and surplus variables can be selected. An unrestricted variable must be basic. Click **Build Problem & Start**. If a basic value violates a bound, review the computed solution, revise your choices, and build again.
 
 ### Step 2: Step Through Bounded-Variable Simplex
 At every iteration, nonbasic variables are split into **Lower Bound ($L$)** and **Upper Bound ($U$)**. First choose whether to **Take a step**, declare **The current solution is optimal**, or declare **The objective is unbounded**. For a step, make the following choices.
@@ -158,7 +158,7 @@ isye6661_final_project/
 * **Validation error on "Build Problem & Start":**
   Verify that every variable satisfies $l_j \le u_j$ and no constraint row has all-zero coefficients.
 
-On **Build Problem & Start**, a zero-objective LP checks all constraints and bounds for feasibility before rendering the graph or tableau. Infeasible input clears previous results and displays: “No feasible region. The given constraints must have a feasible region.” Numerical solver failures are reported separately. The tableau engine then constructs a feasible basis. It uses the slack basis when feasible; otherwise a zero-objective SciPy solve supplies a feasible vertex from which a basis is recovered. This is an automatic initialization, not a displayed Phase I walkthrough.
+On **Build Problem & Start**, a zero-objective LP checks all constraints and bounds for feasibility before rendering the graph or tableau. Infeasible input clears previous results and displays: “No feasible region. The given constraints must have a feasible region.” Numerical solver failures are reported separately. For an automatic start, the engine minimizes the stated objective for a maximization problem and maximizes it for a minimization problem. If this opposite objective is unbounded, a zero-objective solve supplies a feasible start. All practice steps use the original objective. A feasible region containing a line has no vertex from which this method can start.
 
 Dependent equality-form rows are also rejected on **Build Problem & Start**. The error identifies dependent constraint numbers and their linear combinations of earlier independent rows. Remove or revise those constraints before continuing. This check runs after feasibility: contradictory equations receive the infeasibility error. Each inequality has its own slack/surplus column, so duplicate inequalities are not dependent equality-form rows. No graph or tableau is displayed for rejected input.
 
@@ -179,7 +179,7 @@ Notation and the six-step order follow the supplied primal-simplex notes, with b
 
 A basic variable at a bound triggers a degeneracy explanation. Zero-length pivots are allowed and update the basis even when the point and objective stay unchanged. The revealed solution identifies tied minimum ratios; manual tied choices are accepted unless they repeat a previous basis and L/U assignments. Repeated states are blocked before modifying history.
 
-Automatic solution choices prefer the smallest-index improving variable and smallest-index tied leaving candidate, including bound flips, skipping visited states. This is a bounded-aware no-repeat safeguard, not a claim that ordinary Bland's theorem directly covers every bounded-variable case (Tovey §6.8, problem 34 asks that question separately). If all available moves revisit states, the app asks the user to undo and try another branch. Undo/reset discard the abandoned path. Floating-point comparisons use the engine tolerance.
+Automatic solution choices prefer the smallest-index improving variable and smallest-index tied leaving candidate, including bound flips, skipping visited states. This is a bounded-aware no-repeat safeguard, not a claim that ordinary Bland's theorem directly covers every bounded-variable case (Tovey §6.8, problem 34 asks that question separately). If all available moves revisit states, the app asks the user to undo and try another branch. Using Undo or Reset discards the abandoned path. Floating-point comparisons use the engine tolerance.
 
 Regression checks cover zero-length progress, the classic six-pivot cycle, automatic termination on that example, and basis signatures that distinguish lower/upper assignments. Manual paths may require backtracking. There is no separate degeneracy preset.
 
@@ -200,4 +200,4 @@ These presets reproduce the textbook LPs. Slack/surplus variables continue the o
 
 Select **Random practice problem**, choose **2D graph (N − m = 2)** or **Any small problem**, and click **Generate problem**. Review or edit the generated inputs, then click **Build Problem & Start**. Generate again for a fresh problem.
 
-Generated problems have 2–4 original variables, 1–3 inequality rows, at most 7 total variables after slacks, and at most 4 nonbasic variables. The 2D option fixes n=2. Coefficients are small integers (constraint coefficients 1–3, objective magnitudes at most 5); finite bounds keep the optimum bounded. The lower-bound point is feasible, the converted rows are independent, and at least one improving movement is available initially. These caps apply to generated problems, not manually entered models.
+Generated problems have 2–4 original variables, 1–3 inequality rows, at most 7 total variables after slacks, and at most 4 nonbasic variables. The 2D option fixes n=2. Constraint coefficients are integers from 1 to 3, and objective coefficients have magnitude at most 5. By default every variable has finite bounds. Select **Include one unrestricted variable** to remove both bounds from one variable. In that mode, two constraint rows bound its feasible values in both directions. Both modes generate bounded feasible regions with independent equality-form rows and a nonconstant objective. These caps apply to generated problems, not manually entered models.

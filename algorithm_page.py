@@ -65,7 +65,7 @@ def render_solution(problem, mode="Without tableau", entering_name=None):
     st.markdown('**Initialization** — Choose a basis and put each nonbasic variable at a finite lower or upper bound. Check that the basic variables satisfy their bounds.')
     st.latex(r'x_L=l_L,\quad x_U=u_U,\quad x_B=B^{-1}(b-A_{:,L}l_L-A_{:,U}u_U),\quad l_B\leq x_B\leq u_B')
     st.latex(r'\mathcal B_0='+indices(initial['basis'])+r',\quad x^{(0)}='+matrix(initial['x']))
-    st.caption('Initialization is automatic. These are the current practice solution and basis.')
+    st.caption('The starting point is shown above. The sets below describe the current iteration.')
     st.latex(r'\mathcal B='+indices(basis)+r',\quad \mathcal N='+indices(nonbasic)+r',\quad L='+indices(state['lower'])+r',\quad U='+indices(state['upper']))
     if mode == 'Without tableau':
         st.latex('B='+matrix(B)+r',\quad x_B='+matrix(x[basis])+r',\quad x_{\mathcal N}='+matrix(x[nonbasic])+r',\quad c_B='+matrix(cB))

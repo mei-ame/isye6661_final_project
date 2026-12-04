@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 from state_schema import SimplexState
 from algorithm_math import (
-    TOL, equality_form, initialize, make_state, reduced_costs,
+    TOL, equality_form, initialize, chosen_basic_solution, make_state, reduced_costs,
     improving_variables, step_details, advance, basis_signature, degenerate_variables,
 )
 from feasibility import has_feasible_region, dependent_constraint_rows
@@ -70,15 +70,16 @@ def _export(model, data, history, message, basis_history=None):
     )
 
 
-def initialize_simplex(problem):
+def initialize_simplex(problem, nonbasic_bounds=None):
     if not has_feasible_region(problem):
         return SimplexState(0,pd.DataFrame(),np.zeros(problem.num_vars),float('nan'),[],[],[],
                             status='INFEASIBLE',feedback_message='No feasible region. The given constraints must have a feasible region.')
     dependencies = dependent_constraint_rows(problem)
     if dependencies:
-        raise ValueError('Dependent constraint rows. '+' '.join(dependencies))
+        raise ValueError('Dependent constraint rows. '+' '.join(dependencies)
+                         +' Remove or revise the listed dependent constraints and build again.')
     model = equality_form(problem)
-    data = initialize(model)
+    data = initialize(model) if nonbasic_bounds is None else chosen_basic_solution(model, nonbasic_bounds)
     return _export(model,data,[data['x'][:model.n]],
                    'Initialized a feasible basis with nonbasic variables at their lower or upper bounds.')
 

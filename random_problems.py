@@ -2,10 +2,10 @@
 import numpy as np
 
 
-def generate_problem(graph_only=True, seed=None):
+def generate_problem(graph_only=True, seed=None, unrestricted=False):
     rng = np.random.default_rng(seed)
     n = 2 if graph_only else int(rng.integers(2, 5))
-    m = int(rng.integers(1, 4))
+    m = int(rng.integers(2 if unrestricted else 1, 4))
     lower = rng.integers(0, 2, n)
     upper = lower + rng.integers(2, 6, n)
     A = rng.integers(1, 4, (m, n))
@@ -17,11 +17,20 @@ def generate_problem(graph_only=True, seed=None):
     c = rng.integers(-5,6,n)
     j = int(rng.integers(n))
     c[j] = int(rng.integers(1,6)) * (1 if sense=='max' else -1)
+    signs = ['<=']*m
+    infinite = [False]*n
+    if unrestricted:
+        # The other variables stay bounded. Opposite row senses bound x_j
+        # indirectly, and x_j = -1 is feasible with the others at lower.
+        infinite[j] = True
+        signs[-1] = '>='
+        b[-1] = A[-1] @ lower - A[-1, j] * (lower[j] + 1)
+    description = f'x{j+1} is unrestricted.' if unrestricted else 'All variable bounds are finite.'
     return {
         'sense': sense, 'num_vars': n, 'num_constraints': m,
         'c': c.astype(float).tolist(), 'A': A.astype(float).tolist(),
-        'ineq': ['<=']*m, 'b': b.astype(float).tolist(),
+        'ineq': signs, 'b': b.astype(float).tolist(),
         'lb': lower.astype(float).tolist(), 'ub': upper.astype(float).tolist(),
-        'ub_inf': [False]*n,
-        'source': f'Random practice: n = {n}, m = {m}, N = {n+m}, N − m = {n}. Small integers and finite bounds; feasible with independent equality-form rows. At least one improving step is available at the starting basis.',
+        'lb_inf': infinite.copy(), 'ub_inf': infinite,
+        'source': f'Random practice: n = {n}, m = {m}, N = {n+m}, N − m = {n}. {description} The feasible region is bounded.',
     }
